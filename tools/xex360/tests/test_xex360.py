@@ -414,6 +414,13 @@ class ConsolePatcherTest(unittest.TestCase):
         wrong = {"name": "t_wrong", "address": site, "mode": "patch", "expect": 0x38600005, "expect_bl": None,
                  "write": 0x38600001, "why": ""}
         self.compare({"version": 1, "sites": [wrong]}, payload, "wrong")
+        # Every mismatch in one refusal, not only the first.
+        wrong_bl = {"name": "t_wrong_bl", "address": site + 4, "mode": "native", "expect": None,
+                    "expect_bl": 0x82100000, "write": None, "why": "", "trampoline": "ge360_tramp_0", "slot": None,
+                    "returns": False}
+        with self.assertRaisesRegex(ppc.PatchError, "(?s)2 hook site.*t_wrong .*t_wrong_bl"):
+            patch(self.game_path.read_bytes(), payload.read_bytes(), {"version": 1, "sites": [wrong, wrong_bl]})
+        self.compare({"version": 1, "sites": [wrong, wrong_bl]}, payload, "wrong2")
         no_epilogue = {"name": "t_return", "address": site + 4, "mode": "native", "expect": None, "expect_bl": None,
                        "write": None, "why": "", "trampoline": "ge360_tramp_0", "slot": None, "returns": True}
         self.compare({"version": 1, "sites": [no_epilogue]}, payload, "return")

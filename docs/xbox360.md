@@ -76,7 +76,10 @@ C++. On the console `platform/xbox360/hooks360.toml` gives each one a policy, an
   replaced instruction then the next one; past it (`after_instruction`); to `jump_address`; true or false to their
   jumps. A replaced `b`, `bl` or `bc` is moved into the trampoline's slot, re-aimed. `return` is allowed only where
   what follows the hook is the function's epilogue (the patcher checks), since the console can't return from the
-  middle of a function the way the PC's C++ can.
+  middle of a function the way the PC's C++ can. At a function's tail call (`return_via = "tail_call"`, with
+  `expect_b` naming it) the frame is already down, so the hook decides whether the tail call runs or `blr` returns
+  to the caller. `ge_ce_mp_collision` is one: on the PC it replaces a `return` from the middle of the function.
+  `override` in a policy changes the manifest's form of a hook for the console only.
 
 The console's hooks (`platform/xbox360/hooks`) are the PC's (`src/ge_hooks.cpp`) with the game's memory read
 directly (`ge360/guest.h`, big-endian, no `base`) and its functions called through `ge360::Call`, the guest-call
@@ -85,7 +88,9 @@ register's low word on the big-endian console too (`ge360/ppc_context.h`), so th
 hook files in step.
 
 Where `ge_hooks.cpp`'s comments name the instruction a hook replaces or follows, the policy checks it (`expect`,
-`expect_bl`). A different XEX then fails the patch with what it found, instead of being patched blind.
+`expect_bl`, `expect_b`). A different XEX then fails the patch with what it found, instead of being patched blind.
+Every site is checked before the patch is refused, so one start lists them all, on screen and in
+`ge360_patch_report.txt`.
 `ge360_patch_report.txt` lists every site and what was done there.
 
 ## You need

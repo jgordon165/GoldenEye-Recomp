@@ -774,6 +774,7 @@ Result Patch(const std::vector<uint8_t>& game_bytes, const std::vector<uint8_t>&
   auto write = [&](uint32_t address, uint32_t value) { Put32(&image[offset(address)], value); };
 
   int counts_skip = 0, counts_patch = 0, counts_native = 0;
+  std::vector<std::string> mismatches;  // every site is checked before any refusal
   for (const Site& site : plan) {
     const uint32_t address = site.address;
     if (site.mode == "skip") {
@@ -783,12 +784,16 @@ Result Patch(const std::vector<uint8_t>& game_bytes, const std::vector<uint8_t>&
     }
     if (address < game.base || address >= game_end) Fail("hook address %#010x isn't in the game's image", address);
     const uint32_t found = read(address);
-    if (site.expect && found != *site.expect)
-      Fail("%s at %#010x: found %s, expected %s. Is this the XEX ge_config.toml was made for?", site.name.c_str(),
-           address, Describe(found, address).c_str(), Describe(*site.expect, address).c_str());
-    if (site.expect_bl && found != EncodeB(address, *site.expect_bl, true))
-      Fail("%s at %#010x: found %s, expected bl %#010x. Is this the XEX ge_config.toml was made for?",
-           site.name.c_str(), address, Describe(found, address).c_str(), *site.expect_bl);
+    if (site.expect && found != *site.expect) {
+      mismatches.push_back(site.name + " at " + H(address) + ": found " + Describe(found, address) + ", expected " +
+                           Describe(*site.expect, address));
+      continue;
+    }
+    if (site.expect_bl && found != EncodeB(address, *site.expect_bl, true)) {
+      mismatches.push_back(site.name + " at " + H(address) + ": found " + Describe(found, address) +
+                           ", expected bl " + H(*site.expect_bl));
+      continue;
+    }
     if (site.mode == "patch") {
       counts_patch++;
       write(address, *site.write);
@@ -810,6 +815,13 @@ Result Patch(const std::vector<uint8_t>& game_bytes, const std::vector<uint8_t>&
     write(address, EncodeB(address, trampoline));
     say(H(address) + " " + site.name + ": " + Describe(found, address) + " -> b " + H(trampoline) +
         (site.slot.empty() ? "" : " (kept in its slot)"));
+  }
+
+  if (!mismatches.empty()) {
+    std::string message = std::to_string(mismatches.size()) +
+                          " hook site(s) don't match this XEX (is it the one ge_config.toml was made for?):";
+    for (const std::string& line : mismatches) message += "\n" + line;
+    throw PatchError(message);
   }
 
   // Imports: the payload's, moved, join the game's libraries (xex.py, merge_libraries).

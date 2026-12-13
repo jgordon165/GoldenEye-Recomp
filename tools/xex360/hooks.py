@@ -22,7 +22,7 @@ import json
 import tomllib
 from pathlib import Path
 
-from .ppc import PatchError
+from .ppc import PatchError, encode_b
 
 # The PPCContext the trampolines fill (platform/xbox360/include/ge360/ppc_context.h checks these with static_assert).
 CTX_GPR = 0
@@ -47,6 +47,12 @@ FRAME_BYTES = FRAME_LINKAGE + CTX_BYTES + FRAME_RED_ZONE
 GPR_NAMES = {f"r{n}" for n in range(32)}
 FPR_NAMES = {f"f{n}" for n in range(32)}
 MODES = ("skip", "patch", "native")
+# What a native policy's `override` may change of its [[midasm_hook]], where the console needs another form of the
+# same hook (ge_ce_mp_collision: the PC's `return` from the middle of a function is, on the console, a tail call
+# that either runs or doesn't).
+OVERRIDABLE = {"registers", "after_instruction", "return", "return_on_true", "return_on_false", "jump_address",
+               "jump_address_on_true", "jump_address_on_false"}
+RETURN_VIA = ("epilogue", "tail_call")
 
 
 def _load(path):
@@ -71,6 +77,11 @@ def load(manifest_path, policy_path):
             raise PatchError(f"{policy_path}: no policy for hook {name} ({address:#010x}); add [hooks.{name}] with "
                              f"mode = one of {', '.join(MODES)}")
         used.add(name)
+        override = policy.get("override", {})
+        unknown = set(override) - OVERRIDABLE
+        if unknown:
+            raise PatchError(f"{policy_path}: hooks.{name}.override can't change {', '.join(sorted(unknown))}")
+        entry = {**entry, **override}
         mode = policy.get("mode")
         if mode not in MODES:
             raise PatchError(f"{policy_path}: hooks.{name}.mode is {mode!r}, not one of {', '.join(MODES)}")
@@ -87,7 +98,8 @@ def load(manifest_path, policy_path):
             "jump_on_true": entry.get("jump_address_on_true", 0),
             "jump_on_false": entry.get("jump_address_on_false", 0),
             "function": policy.get("function", name),
-            "expect": policy.get("expect"),
+            "expect": (encode_b(address, policy["expect_b"]) if "expect_b" in policy else policy.get("expect")),
+            "return_via": policy.get("return_via", "epilogue"),
             "expect_bl": policy.get("expect_bl"),
             "write": policy.get("write"),
             "why": policy.get("why", ""),
@@ -114,6 +126,12 @@ def _check(site, where):
             raise PatchError(f"{where}: hooks.{name} patches without both expect (or expect_bl) and write")
     if site["mode"] != "native":
         return
+    if site["return_via"] not in RETURN_VIA:
+        raise PatchError(f"{where}: hooks.{name}.return_via is {site['return_via']!r}, not one of {RETURN_VIA}")
+    if site["return_via"] == "tail_call" and site["expect"] is None:
+        # blr returns to the caller only where the function has already taken its frame down and LR is the return
+        # address: at its tail call. expect_b checks the replaced instruction is that b.
+        raise PatchError(f"{where}: hooks.{name} returns by tail call without expect_b naming the tail call")
     for register in site["registers"]:
         if register not in GPR_NAMES | FPR_NAMES:
             raise PatchError(f"{where}: hooks.{name} names {register}; the console's hooks take r0-r31 and f0-f31")
@@ -220,6 +238,8 @@ def trampolines_asm(sites):
                 lines += [f"\tb\t.Lge360_{i}_slot"]
             elif tail[0] == "jump":
                 lines += [f"\tb\t{game_symbol(tail[1])}"]
+            elif tail == ("return",) and site["return_via"] == "tail_call":
+                lines += ["\tblr\t\t// at the tail call: the frame is down and LR is the caller's"]
             else:  # next, or a return the patcher has checked is the epilogue that follows
                 lines += [f"\tb\t{game_symbol(site['address'] + 4)}"]
         if not site["after"] and needs_slot(site):
@@ -299,7 +319,8 @@ def plan(sites):
         if site["mode"] == "native":
             entry["trampoline"] = f"ge360_tramp_{site['index']}"
             entry["slot"] = f"ge360_slot_{site['index']}" if needs_slot(site) else None
-            entry["returns"] = any(t == ("return",) for t in outcomes(site).values())
+            entry["returns"] = (site["return_via"] == "epilogue"
+                                and any(t == ("return",) for t in outcomes(site).values()))
         entries.append(entry)
     return {"version": 1, "sites": entries}
 

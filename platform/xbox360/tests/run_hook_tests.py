@@ -27,7 +27,11 @@ FAKE_BASE = 0x11000000
 CC = "powerpc-linux-gnu-g++"
 QEMU = "qemu-ppc-static"
 
-# name, site symbol, registers, extra manifest keys (addresses as symbol names)
+# name, site symbol, registers, extra manifest keys (addresses as symbol names), extra policy keys
+POLICIES = {
+    "t_tail": {"expect_b": "fg_helper", "return_via": "tail_call",
+               "override": {"return": False, "return_on_false": True}},
+}
 TESTS = [
     ("t_before", "SITE_before", ["r3", "r4"], {}),
     ("t_after", "SITE_after", ["r3"], {"after_instruction": True}),
@@ -39,6 +43,7 @@ TESTS = [
                                        "jump_address_on_false": "fg_cond2_false"}),
     ("t_return", "SITE_return", ["r3", "r31"], {"return": True}),
     ("t_regs", "SITE_regs", [], {}),
+    ("t_tail", "SITE_tail", ["r3"], {"return": True}),
 ]
 
 
@@ -83,6 +88,13 @@ def main():
         for key, value in extra.items():
             manifest.append(f"{key} = {toml_value(symbol(value) if isinstance(value, str) else value)}")
         policy += [f"[hooks.{name}]", 'mode = "native"']
+        for key, value in POLICIES.get(name, {}).items():
+            if key == "override":
+                policy.append("override = { " + ", ".join(f"{k} = {toml_value(v)}" for k, v in value.items()) + " }")
+            elif key == "expect_b":
+                policy.append(f"expect_b = {symbol(value):#x}")
+            else:
+                policy.append(f'{key} = "{value}"')
     (work / "manifest.toml").write_text("\n".join(manifest) + "\n")
     (work / "policy.toml").write_text("\n".join(policy) + "\n")
     generated = work / "generated"
@@ -108,6 +120,8 @@ def main():
     for site in plan["sites"]:
         address = site["address"]
         found = read(address)
+        if site["expect"] is not None and found != site["expect"]:
+            sys.exit(f"run_hook_tests: {site['name']}: found {found:#010x}, expected {site['expect']:#010x}")
         trampoline = program.symbol(site["trampoline"])
         if site["returns"] and not epilogue_follows(read, address + 4):
             sys.exit(f"run_hook_tests: {site['name']}: the epilogue check failed")
@@ -121,7 +135,7 @@ def main():
     (work / "fake_game_patched.bin").write_bytes(game)
 
     names = ["fg_before", "fg_after", "fg_bl", "fg_bc", "fg_jump", "fg_cond", "fg_cond2", "fg_return", "fg_regs",
-             "fg_callee", "fg_helper"]
+             "fg_callee", "fg_helper", "fg_tail"]
     # A G4: AltiVec, which the trampolines save and restore, as the Xenon has VMX.
     result = subprocess.run([QEMU, "-cpu", "7450", program_path, work / "fake_game_patched.bin"]
                             + [f"{n}={symbol(n):#x}" for n in names], text=True, capture_output=True)

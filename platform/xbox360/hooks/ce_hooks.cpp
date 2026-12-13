@@ -20,7 +20,6 @@ constexpr uint32_t kPlaySfx = 0x82144920u;        // sub_82144920
 constexpr uint32_t kSfxActive = 0x82144970u;      // sub_82144970
 constexpr uint32_t kSfxFree = 0x82144A08u;        // sub_82144A08
 constexpr uint32_t kSfxSetLocation = 0x821448F8u; // sub_821448F8
-constexpr uint32_t kCollisionRadius = 0x820B3E90u; // sub_820B3E90
 constexpr uint32_t kMusicSaveContinuation = 0x82184E18u;  // ge_cont_82184E18
 constexpr uint32_t kSfxSaveContinuation = 0x82184E48u;    // ge_cont_82184E48
 
@@ -49,9 +48,9 @@ void ge_ce_mp_door(PPCContext&, PPCRegister& r11) {
   if (LD8(GE_NET_FLAG) != 0) r11.u32 = 0;
 }
 
-void ge_ce_mp_collision(PPCContext& ctx) {
-  if (LD8(GE_NET_FLAG) == 0) Call(ctx, kCollisionRadius);
-}
+// At the function's tail call (b sub_820B3E90): true lets it run, false returns to the caller (hooks360.toml). The
+// PC's hook calls sub_820B3E90 itself outside network MP and then returns, which is the same thing.
+bool ge_ce_mp_collision(PPCContext&) { return LD8(GE_NET_FLAG) == 0; }
 
 bool ge_ce_golden_gun(PPCContext&, PPCRegister& r11) {
   return LD32(0x82F61084u) == 3u && r11.u32 == 0x13u;

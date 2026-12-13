@@ -150,7 +150,10 @@ int main(int, char**) {
     try {
       result = ge360::patcher::Patch(game, payload, plan);
     } catch (const ge360::patcher::PatchError& error) {
-      return Stop(std::string("Your default.xex can't be patched:\n\n") + error.what());
+      const std::string report = std::string("Not patched:\n") + error.what() + "\n";
+      WriteFile(kReport, report.data(), report.size());
+      return Stop(std::string("Your default.xex can't be patched (ge360_patch_report.txt has this too):\n\n") +
+                  error.what());
     }
     std::string report;
     for (const std::string& line : result.report) {
