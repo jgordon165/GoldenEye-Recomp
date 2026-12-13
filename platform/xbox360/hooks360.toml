@@ -113,9 +113,14 @@ expect = 0xD01F005C  # stfs f0,0x5C(r31)
 mode = "native"
 expect = 0x817E00E8  # lwz r11,0xE8(r30)
 
+# The site is the enclosing function's tail call, b sub_820B3E90: its frame is already down. The PC's `return;` skips
+# the call; on the console the hook says whether the tail call runs (true) or the function returns to its caller
+# with blr (false).
 [hooks.ge_ce_mp_collision]
 mode = "native"
-expect_bl = 0x820B3E90
+expect_b = 0x820B3E90
+return_via = "tail_call"
+override = { return = false, return_on_false = true }
 
 [hooks.ge_ce_golden_gun]
 mode = "native"

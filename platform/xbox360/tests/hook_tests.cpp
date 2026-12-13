@@ -111,6 +111,11 @@ void t_regs(PPCContext& ctx) {
   (void)ctx;
 }
 
+bool t_tail(PPCContext&, PPCRegister& r3) {
+  hook_calls[9]++;
+  return r3.u32 & 1;  // odd: the tail call runs; even: return to the caller
+}
+
 }  // namespace ge360::hooks
 
 int main(int argc, char** argv) {
@@ -145,6 +150,8 @@ int main(int argc, char** argv) {
   Check("bool false, both jump", Run("fg_cond2", 2), 2 + 0x400);
   Check("return through the epilogue, odd", Run("fg_return", 3), 3 + 100);
   Check("return through the epilogue, even", Run("fg_return", 4), 4);
+  Check("tail call runs", Run("fg_tail", 7), 7 + 100);
+  Check("tail call skipped, blr to the caller", Run("fg_tail", 8), 8);
 
   {
     PPCContext ctx{};
@@ -177,8 +184,8 @@ int main(int argc, char** argv) {
     Check("regs: r14-r31 and f14-f31", bad, 0);
   }
 
-  const int expected_calls[] = {1, 1, 1, 2, 1, 2, 2, 2, 1};
-  for (int i = 0; i < 9; i++) {
+  const int expected_calls[] = {1, 1, 1, 2, 1, 2, 2, 2, 1, 2};
+  for (int i = 0; i < 10; i++) {
     char what[48];
     std::snprintf(what, sizeof what, "hook %d ran as often as its site", i);
     Check(what, hook_calls[i], expected_calls[i]);

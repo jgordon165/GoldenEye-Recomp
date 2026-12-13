@@ -159,6 +159,14 @@ SITE_regs:
 	addi	1,1,160
 	blr
 
+// A tail call, as at ge_ce_mp_collision's site: the function has no frame left and branches to fg_helper, which
+// returns to its caller. The hook (return_via = "tail_call") lets it run (odd in: in + 100) or returns with blr (in).
+	.globl	fg_tail
+fg_tail:
+	.globl	SITE_tail
+SITE_tail:
+	b	fg_helper
+
 // For ge360_guest_call directly: reads its caller's r30 and r4, as a continuation would, and changes r30.
 	.globl	fg_callee
 fg_callee:

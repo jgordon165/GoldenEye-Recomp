@@ -115,6 +115,8 @@ def patch(game_bytes, payload_bytes, plan):
             raise PatchError(f"hook address {address:#010x} isn't in the game's image")
 
     counts = {"skip": 0, "patch": 0, "native": 0}
+    # Every site is checked before any refusal, so one run lists all that don't match.
+    mismatches = []
     for site in plan["sites"]:
         address, mode, name = site["address"], site["mode"], site["name"]
         counts[mode] += 1
@@ -124,11 +126,13 @@ def patch(game_bytes, payload_bytes, plan):
         in_game(address)
         found = read(address)
         if site.get("expect") is not None and found != site["expect"]:
-            raise PatchError(f"{name} at {address:#010x}: found {ppc.describe(found, address)}, expected "
-                             f"{ppc.describe(site['expect'], address)}. Is this the XEX ge_config.toml was made for?")
+            mismatches.append(f"{name} at {address:#010x}: found {ppc.describe(found, address)}, expected "
+                              f"{ppc.describe(site['expect'], address)}")
+            continue
         if site.get("expect_bl") is not None and found != ppc.encode_b(address, site["expect_bl"], link=True):
-            raise PatchError(f"{name} at {address:#010x}: found {ppc.describe(found, address)}, expected "
-                             f"bl {site['expect_bl']:#010x}. Is this the XEX ge_config.toml was made for?")
+            mismatches.append(f"{name} at {address:#010x}: found {ppc.describe(found, address)}, expected "
+                              f"bl {site['expect_bl']:#010x}")
+            continue
         if mode == "patch":
             write(address, site["write"])
             say(f"{address:#010x} {name}: {ppc.describe(found, address)} -> {ppc.describe(site['write'], address)}")
@@ -144,6 +148,10 @@ def patch(game_bytes, payload_bytes, plan):
         write(address, ppc.encode_b(address, trampoline))
         say(f"{address:#010x} {name}: {ppc.describe(found, address)} -> b {trampoline:#010x}"
             + (" (kept in its slot)" if site.get("slot") else ""))
+
+    if mismatches:
+        raise PatchError(f"{len(mismatches)} hook site(s) don't match this XEX (is it the one ge_config.toml was made "
+                         "for?):\n" + "\n".join(mismatches))
 
     # Imports: the payload's records, at their new addresses, join the game's libraries.
     payload_imports = payload.xsdk_imports()
